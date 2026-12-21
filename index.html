@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Быстрая трата</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: #17212b; --card: #232e3c; --card2: #2b3847;
+    --text: #ffffff; --hint: #708499; --accent: #2f9e68; --accent2: #33a3e0;
+    --danger: #e05b5b; --chip: #2b3847;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
+    padding: 16px; padding-bottom: 28px;
+  }
+  .title { font-size: 15px; font-weight: 600; opacity: .9; margin-bottom: 14px; }
+  .amount-wrap { background: var(--card); border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; }
+  .amount-label { font-size: 12px; color: var(--hint); margin-bottom: 2px; }
+  #amount {
+    width: 100%; background: transparent; border: none; outline: none;
+    color: var(--text); font-size: 40px; font-weight: 700; caret-color: var(--accent2);
+  }
+  #amount::placeholder { color: var(--hint); opacity: .5; }
+  .quick { display: flex; gap: 8px; margin-bottom: 12px; }
+  .quick button {
+    flex: 1; background: var(--card); color: var(--text); border: none;
+    border-radius: 12px; padding: 12px 0; font-size: 15px; font-weight: 600;
+  }
+  .quick button:active { background: var(--card2); }
+  .cats-label { font-size: 12px; color: var(--hint); margin: 2px 0 8px; }
+  .cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+  .cats button {
+    background: var(--chip); color: var(--text); border: 1px solid transparent;
+    border-radius: 12px; padding: 10px 4px; font-size: 12px; line-height: 1.3;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+  }
+  .cats button .ico { font-size: 20px; }
+  .cats button.sel { border-color: var(--accent2); background: var(--card2); }
+  .desc {
+    width: 100%; background: var(--card); border: none; outline: none; border-radius: 12px;
+    padding: 14px 16px; color: var(--text); font-size: 15px; margin-bottom: 14px;
+  }
+  .desc::placeholder { color: var(--hint); }
+  #submit {
+    width: 100%; background: var(--accent); color: #fff; border: none; border-radius: 14px;
+    padding: 16px 0; font-size: 17px; font-weight: 700;
+  }
+  #submit:active { opacity: .85; }
+  #status { min-height: 20px; text-align: center; font-size: 13px; margin-top: 10px; color: var(--hint); }
+  #status.err { color: var(--danger); font-weight: 600; }
+  #status.ok { color: var(--accent); font-weight: 600; }
+  .banner { background: var(--card); border-radius: 12px; padding: 12px; font-size: 13px; color: var(--hint); text-align: center; margin-bottom: 14px; display: none; }
+</style>
+</head>
+<body>
+  <div class="title">⚡ Быстрая трата</div>
+  <div class="banner" id="banner">Не удалось подключиться к Telegram. Откройте приложение из чата с ботом — кнопка «📲 Трата». Если не открывается и так — проверьте адрес в обычном браузере.</div>
+  <div class="amount-wrap">
+    <div class="amount-label">Сумма, ₽</div>
+    <input id="amount" type="text" inputmode="decimal" placeholder="0" autocomplete="off">
+  </div>
+  <div class="quick">
+    <button data-add="100">+100</button>
+    <button data-add="200">+200</button>
+    <button data-add="350">+350</button>
+    <button data-add="500">+500</button>
+    <button data-add="1000">+1 000</button>
+  </div>
+  <div class="cats-label">Категория</div>
+  <div class="cats" id="cats"></div>
+  <input class="desc" id="desc" type="text" placeholder="Описание (необязательно)" autocomplete="off">
+  <button id="submit">Записать</button>
+  <div id="status"></div>
+
+<script>
+var CATEGORIES = [
+  ["☕", "кафе", "Кафе и доставка"],
+  ["🛒", "продукты", "Продукты"],
+  ["🚕", "транспорт", "Транспорт"],
+  ["🍔", "фастфуд", "Фастфуд"],
+  ["🏠", "дом", "Дом и быт"],
+  ["💊", "здоровье", "Здоровье"],
+  ["👕", "одежда", "Одежда и красота"],
+  ["🛍", "маркетплейсы", "Маркетплейсы"],
+  ["🎮", "подписки", "Подписки и развлечения"],
+  ["📱", "связь", "Связь и интернет"],
+  ["🖥", "техника", "Техника и электроника"],
+  ["💪", "спорт", "Спорт и фитнес"],
+  ["🐾", "питомцы", "Питомцы"],
+  ["🎁", "подарки", "Подарки"],
+  ["🚬", "алкоголь", "Алкоголь и табак"],
+  ["💳", "прочее", ""]
+];
+var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+var selected = null; // [tag, name]
+var amountEl = document.getElementById('amount');
+var descEl = document.getElementById('desc');
+var statusEl = document.getElementById('status');
+var submitEl = document.getElementById('submit');
+
+if (tg) {
+  tg.ready(); tg.expand();
+  var p = tg.themeParams || {};
+  if (p.bg_color) document.documentElement.style.setProperty('--bg', p.bg_color);
+  if (p.text_color) document.documentElement.style.setProperty('--text', p.text_color);
+  if (p.hint_color) document.documentElement.style.setProperty('--hint', p.hint_color);
+  if (p.button_color) document.documentElement.style.setProperty('--accent', p.button_color);
+  if (p.secondary_bg_color) {
+    document.documentElement.style.setProperty('--card', p.secondary_bg_color);
+    document.documentElement.style.setProperty('--chip', p.secondary_bg_color);
+  }
+  document.documentElement.style.setProperty('--card2', tg.colorScheme === 'light' ? '#e7ecf1' : '#2b3847');
+} else {
+  document.getElementById('banner').style.display = 'block';
+}
+
+function haptic(kind) {
+  if (!tg || !tg.HapticFeedback) return;
+  try { tg.HapticFeedback[kind](); } catch (e) {}
+}
+
+var catsEl = document.getElementById('cats');
+CATEGORIES.forEach(function (c, i) {
+  var b = document.createElement('button');
+  b.innerHTML = '<span class="ico">' + c[0] + '</span><span>' + (c[2] ? c[2].split(' ')[0] : 'Прочее') + '</span>';
+  b.addEventListener('click', function () {
+    Array.prototype.forEach.call(catsEl.children, function (el) { el.classList.remove('sel'); });
+    b.classList.add('sel');
+    selected = c;
+    if (!descEl.value) descEl.placeholder = 'Описание: ' + c[2].toLowerCase() + ' (необязательно)';
+    haptic('selectionChanged');
+  });
+  catsEl.appendChild(b);
+});
+
+Array.prototype.forEach.call(document.querySelectorAll('.quick button'), function (btn) {
+  btn.addEventListener('click', function () {
+    var cur = parseFloat(amountEl.value.replace(',', '.')) || 0;
+    var next = cur + parseFloat(btn.dataset.add);
+    amountEl.value = String(next);
+    haptic('selectionChanged');
+  });
+});
+
+amountEl.addEventListener('focus', function () { haptic('impactOccurred'); });
+
+function fail(msg) {
+  statusEl.className = 'err';
+  statusEl.textContent = msg;
+  haptic('notificationOccurred', 'error');
+}
+
+submitEl.addEventListener('click', function () {
+  var raw = amountEl.value.replace(',', '.').trim();
+  var amount = parseFloat(raw);
+  if (!raw || isNaN(amount) || amount <= 0) {
+    fail('Напишите сумму больше нуля'); return;
+  }
+  var desc = descEl.value.trim() || (selected && selected[2] ? selected[2].toLowerCase() : 'трата');
+  var text = desc + ' ' + String(amount);
+  if (selected && selected[1]) text += ' #' + selected[1];
+  if (tg && tg.sendData) {
+    tg.sendData(text);
+    statusEl.className = 'ok';
+    statusEl.textContent = '✅ Отправлено — проверьте сообщение в чате';
+    try { tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
+    amountEl.value = ''; descEl.value = ''; selected = null;
+    Array.prototype.forEach.call(catsEl.children, function (el) { el.classList.remove('sel'); });
+  } else {
+    fail('Приложение открывается из чата с ботом — кнопка «📲 Трата»');
+  }
+});
+</script>
+</body>
+</html>
