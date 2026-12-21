@@ -4,7 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Быстрая трата</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   :root {
     --bg: #17212b; --card: #232e3c; --card2: #2b3847;
@@ -96,16 +95,17 @@ var CATEGORIES = [
   ["🚬", "алкоголь", "Алкоголь и табак"],
   ["💳", "прочее", ""]
 ];
-var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+var tg = null; // может появиться позже — мост Telegram или динамически загруженный скрипт
 var selected = null; // [tag, name]
 var amountEl = document.getElementById('amount');
 var descEl = document.getElementById('desc');
 var statusEl = document.getElementById('status');
 var submitEl = document.getElementById('submit');
+var bannerEl = document.getElementById('banner');
 
-if (tg) {
-  tg.ready(); tg.expand();
-  var p = tg.themeParams || {};
+function applyTheme(app) {
+  app.ready(); app.expand();
+  var p = app.themeParams || {};
   if (p.bg_color) document.documentElement.style.setProperty('--bg', p.bg_color);
   if (p.text_color) document.documentElement.style.setProperty('--text', p.text_color);
   if (p.hint_color) document.documentElement.style.setProperty('--hint', p.hint_color);
@@ -114,9 +114,28 @@ if (tg) {
     document.documentElement.style.setProperty('--card', p.secondary_bg_color);
     document.documentElement.style.setProperty('--chip', p.secondary_bg_color);
   }
-  document.documentElement.style.setProperty('--card2', tg.colorScheme === 'light' ? '#e7ecf1' : '#2b3847');
+  document.documentElement.style.setProperty('--card2', app.colorScheme === 'light' ? '#e7ecf1' : '#2b3847');
+}
+function showBanner() { bannerEl.style.display = 'block'; }
+
+if (window.Telegram && window.Telegram.WebApp) {
+  tg = window.Telegram.WebApp;
+  applyTheme(tg);
 } else {
-  document.getElementById('banner').style.display = 'block';
+  // страница открыта из Safari/браузера или мост ещё не появился — грузим скрипт Telegram в фоне,
+  // чтобы он не блокировал отрисовку страницы
+  var tgScript = document.createElement('script');
+  tgScript.src = 'https://telegram.org/js/telegram-web-app.js';
+  tgScript.onload = function () {
+    if (window.Telegram && window.Telegram.WebApp) {
+      tg = window.Telegram.WebApp;
+      applyTheme(tg);
+      bannerEl.style.display = 'none';
+    }
+  };
+  tgScript.onerror = function () { showBanner(); };
+  document.head.appendChild(tgScript);
+  setTimeout(function () { if (!tg) showBanner(); }, 4000);
 }
 
 function haptic(kind) {
